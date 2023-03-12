@@ -72,32 +72,6 @@ def best_hole_cards(hand):
     best_hand = pokerEval_to_treys_hand(best_hole)
     return best_hand
 
-"""def best_hole_cards(hand):
-    # convert to pokerEval
-    pE_hand = []
-    for card in hand:
-        r = treys_Card.get_rank_int(card)
-        s = treys_Card.get_suit_int(card)
-        pE_hand.append(pokereval_Card(treys_to_pokerEval_ranks[r], treys_to_pokerEval_suits[s]))
-    # get every 2-hand combination
-    testing_p1_hole = combinations(pE_hand, 2)
-    # find the best 2-hand combination
-    best_hole_val = 0
-    best_hole = None
-    for i, elem in enumerate(testing_p1_hole):
-        curr_hole_val = HandEvaluator.evaluate_hand(elem, [])
-        #print(elem, curr_hole_val)
-        if curr_hole_val > best_hole_val:
-            best_hole_val = curr_hole_val
-            best_hole = elem
-    # convert to treys
-    best_hand = []
-    for elem in best_hole:
-        r = elem.RANK_TO_STRING[elem.rank]
-        s = elem.SUIT_TO_STRING[elem.suit]
-        best_hand.append(treys_Card.new(r+s))
-    return best_hand"""
-
 
 def pre_flop(deck):
     hand1 = best_hole_cards(deck.draw(3))
