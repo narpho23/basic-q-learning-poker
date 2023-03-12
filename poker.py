@@ -4,51 +4,8 @@ from random import randint
 from pokereval.card import Card as pokereval_Card
 from pokereval.hand_evaluator import HandEvaluator
 from itertools import combinations
-from time import time
-"""for char in '23456789TJQKA':
-    for suit in "shdc":
-        s = char + suit
-        card = Card.new(s)
-        print(Card.int_to_pretty_str(card))
-        print(Card.get_rank_int(card))
-        print(Card.get_suit_int(card))"""
-"""results = [0, 0, 0]
-evaluator = Evaluator()
-for i in range(1000000):
-    if i % 100000 == 0:
-        print(i)
-        print(results)
-    deck = Deck()
-    hand1 = deck.draw(2)
-    hand2 = deck.draw(2)
-    board = deck.draw(5)
-    p1_score = evaluator.evaluate(board, hand1)
-    p2_score = evaluator.evaluate(board, hand2)
-    if p1_score > p2_score:
-        results[0] += 1
-    elif p2_score > p1_score:
-        results[1] += 1
-    else:
-        results[2] += 1
-        # hands = [hand1, hand2]
-        # Card.print_pretty_cards(board + hand1)
-        # Card.print_pretty_cards(board + hand2)
-        # evaluator.hand_summary(board, hands)
-print(results)
-# print(deck)
-"""
-
-# able to get list of cards in deck via: deck_lst = deck.cards
-# NOT a deep copy, so will update as deck updates!
-
-#card = treys_Card.new("Ac")
-#print(treys_Card.get_suit_int(card))
-#print(treys_Card.get_rank_int(card))
-# board = [Card.new('Ah'), Card.new('Kd'), Card.new('Jc')]
-# hand = [Card.new('Qs'), Card.new('Th')]
 
 ACTIONS = ['fold', 'call/check', 'raise']
-# states =
 
 treys_to_pokerEval_ranks = {
     0: 2,
@@ -187,58 +144,14 @@ def main():
         # betting round
         board += river(deck)
         # betting round
-        pE_hand1 = treys_to_pokerEval_hand(p1_hole)
-        pE_hand2 = treys_to_pokerEval_hand(p2_hole)
-        pE_board = treys_to_pokerEval_hand(board)
-        start = time()
-        p1_score = HandEvaluator.evaluate_hand(pE_hand1, pE_board)
-        p2_score = HandEvaluator.evaluate_hand(pE_hand2, pE_board)
-        avg_time_pE += time() - start
-        if p1_score > p2_score:
-            win_count_pE[0] += 1
-        elif p1_score < p2_score:
-            win_count_pE[1] += 1
-        else:
-            win_count_pE[2] += 1
-        start = time()
         p1_score = evaluator.evaluate(board, p1_hole)
         p2_score = evaluator.evaluate(board, p2_hole)
-        avg_time_t += time() - start
         if p1_score < p2_score:
             win_count[0] += 1
         elif p1_score > p2_score:
             win_count[1] += 1
         else:
             win_count[2] += 1
-    print(win_count, avg_time_t/iters)
-    print(win_count_pE, avg_time_pE/iters)
-    """for i in range(iters):
-        numRounds = 1
-        while p1_bank != 0 or p2_bank != 0 or maxRounds != numRounds:
-            blindPlayer = blindPlayer % 2
-            deck = Deck()
-            p1_hole, p2_hole = pre_flop(deck)
-            # betting round
-            board = flop(deck)
-            # betting round
-            board += turn(deck)
-            # betting round
-            board += river(deck)
-            # betting round
-            numRounds += 1
-            break
-        if p1_bank > p2_bank:
-            win_count[0] += 1
-        elif p1_bank < p2_bank:
-            win_count[1] += 1
-        else:
-            win_count[2] += 1"""
-
 
 
 main()
-# pokereval code
-"""hole = [pokereval_Card(3, 1), pokereval_Card(2, 4)]
-board = []
-score = HandEvaluator.evaluate_hand(hole, board)
-print(score)"""
