@@ -5,6 +5,8 @@ from pokereval.card import Card as pokereval_Card
 from pokereval.hand_evaluator import HandEvaluator
 from itertools import combinations
 
+import random
+
 ACTIONS = ['fold', 'call/check', 'raise']
 
 treys_to_pokerEval_ranks = {
@@ -64,7 +66,7 @@ def best_hole_cards(hand):
     best_hole = None
     for i, elem in enumerate(testing_p1_hole):
         curr_hole_val = HandEvaluator.evaluate_hand(elem, [])
-        #print(elem, curr_hole_val)
+        # print(elem, curr_hole_val)
         if curr_hole_val > best_hole_val:
             best_hole_val = curr_hole_val
             best_hole = elem
@@ -94,17 +96,68 @@ def river(deck):
 def showdown():
     pass
 
+def check(bet, num_raises, isLast):
+    # if bet == 0, returns 0, adds nothing to pot
+    if isLast:
+        return bet, num_raises, True, False
+    else:
+        return bet, num_raises, False, False
+
+
+"""
+Returns: 
+    - curent bet amount
+    - the amount of raises made
+    - whether the next player must act
+    - whether the player folded and the game ends
+"""
+def performAction(action, bet, raise_amount, num_raises, raise_limit, isLast):
+    if action == "fold":
+        if bet == 0:
+            return check(bet, num_raises, isLast)
+        else:
+            # end round and award all chips in the pot to the opponent
+            return bet, num_raises, False, True
+    elif action == "check/call":
+        return check(bet, num_raises, isLast)
+    elif action == "raise":
+        if num_raises < raise_limit:
+            bet += raise_amount
+            num_raises += 1
+            return bet, num_raises, False, False
+        else:
+            return 0, num_raises, True, False
+
+
+def randomPlayerBet(bet, raise_amount, num_raises, raise_limit, isLast):
+    action = random.choice(ACTIONS)
+    return performAction(action, bet, raise_amount, num_raises, raise_limit, isLast)
+
+### WORKING ON BELOW
+"""
+def smartPlayerBet(bet, raise_amount, num_raises, raise_limit, isLast, round, hand):
+    if round == 0: # pre-flop
+        # perform a weighted coin flip based on the 2-card hand strength (via pokereval library calculation)
+        # for example, if the value is 0.87, we select a random number between 0 and 1 and compare
+        strength = HandEvaluator.evaluate_hand(hand, [])
+        coin = random.random()
+        
+        if strength > coin:
+            action = "call/raise"
+        else:
+            action = "fold/check"
+
+    else:
+        perform a weighted coin flip based on the 5-card hand strength (via treys library calculation) 
+        for example, if the evaluation of percentage rank among all hands is 0.87, we select a random number between 0 and 1 and compare
+        if the number is greater, we call or raise; else, fold or check 
+    # if at any time a raise is suggested but we have hit the limit, call/check and continue the round 
+"""
+
 def main():
     iters = 10000
-    maxRounds = 100
-    p1_bank, p2_bank = 1000, 1000
-    raise_amount = 100
-    raise_limit = 3
     blindPlayer = 0
     win_count = [0, 0, 0]
-    win_count_pE = [0, 0, 0]
-    avg_time_pE = 0
-    avg_time_t = 0
     evaluator = Evaluator()
     for i in range(iters):
         print(f'iteration: {i+1}')
@@ -126,6 +179,7 @@ def main():
             win_count[1] += 1
         else:
             win_count[2] += 1
+    print(win_count)
 
 
 main()
