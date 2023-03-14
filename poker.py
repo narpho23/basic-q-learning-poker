@@ -103,7 +103,7 @@ Returns:
 def actionInstruct(action, isCheck, num_raises, raise_limit, isLast):
     if action == "fold":
         if isCheck:
-            return True, False, num_raises, True, False
+            return isCheck, False, num_raises, True, False
         else:
             # end round and award all chips in the pot to the opponent
             return isCheck, False, num_raises, True, True
@@ -112,9 +112,9 @@ def actionInstruct(action, isCheck, num_raises, raise_limit, isLast):
     elif action == "raise":
         if num_raises < raise_limit:    # if num_raises exceeds limits, will treat as check
             # num_raises += 1
-            if isCheck:     # if no bets made thus far
+            if isCheck:     # if no bets made thus far, we make isRaise false so we don't double add
                 return True, False, num_raises + 1, False, False
-            else:     # this is so that we don't double add the first bet
+            else:     # here we want to double add (we are increasing the bet)
                 return True, True, num_raises + 1, False, False
         else:
             return isCheck, False, num_raises, True, False
