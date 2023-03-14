@@ -51,10 +51,10 @@ def pokerEval_to_treys_hand(hand):
         t_hand.append(treys_Card.new(r + s))
     return t_hand
 
-def bet(blindPlayer, raise_amount, raise_limit, p1_hole, p1_bet, p1_policy, p2_hole, p2_bet, p2_policy, board):
-    # enforce initial betting into the pot (pre-flop round only)
-    pot = 0 if blindPlayer == 2 else 100
-    pass
+# def bet(blindPlayer, raise_amount, raise_limit, p1_hole, p1_bet, p1_policy, p2_hole, p2_bet, p2_policy, board):
+#     # enforce initial betting into the pot (pre-flop round only)
+#     pot = 0 if blindPlayer == 2 else 100
+#     pass
 
 def best_hole_cards(hand):
     # convert to pokerEval
@@ -96,90 +96,176 @@ def river(deck):
 def showdown():
     pass
 
-def check(bet, num_raises, isLast):
-    # if bet == 0, returns 0, adds nothing to pot
-    if isLast:
-        return bet, num_raises, True, False
-    else:
-        return bet, num_raises, False, False
-
-
 """
 Returns: 
-    - curent bet amount
-    - the amount of raises made
-    - whether the next player must act
-    - whether the player folded and the game ends
+    - isCheck, isRaise, numRaises, isLast, gameOver
 """
-def performAction(action, bet, raise_amount, num_raises, raise_limit, isLast):
+def actionInstruct(action, isCheck, num_raises, raise_limit, isLast):
     if action == "fold":
-        if bet == 0:
-            return check(bet, num_raises, isLast)
+        if isCheck:
+            return True, False, num_raises, True, False
         else:
             # end round and award all chips in the pot to the opponent
-            return bet, num_raises, False, True
-    elif action == "check/call":
-        return check(bet, num_raises, isLast)
+            return isCheck, False, num_raises, True, True
+    elif action == "call/check":
+        return isCheck, False, num_raises, True, False
     elif action == "raise":
-        if num_raises < raise_limit:
-            bet += raise_amount
-            num_raises += 1
-            return bet, num_raises, False, False
+        if num_raises < raise_limit:    # if num_raises exceeds limits, will treat as check
+            # num_raises += 1
+            if isCheck:     # if no bets made thus far
+                return True, False, num_raises + 1, False, False
+            else:     # this is so that we don't double add the first bet
+                return True, True, num_raises + 1, False, False
         else:
-            return 0, num_raises, True, False
+            return isCheck, False, num_raises, True, False
+    else:
+        raise Exception("invalid action")
 
 
-def randomPlayerBet(bet, raise_amount, num_raises, raise_limit, isLast):
+def randomPlayerBet(isCheck, num_raises, raise_limit, isLast):
     action = random.choice(ACTIONS)
-    return performAction(action, bet, raise_amount, num_raises, raise_limit, isLast)
+    if action == "raise" and num_raises >= raise_limit:
+        action = "call/check"
+    return actionInstruct(action, isCheck, num_raises, raise_limit, isLast)
 
-### WORKING ON BELOW
-"""
-def smartPlayerBet(bet, raise_amount, num_raises, raise_limit, isLast, round, hand):
-    if round == 0: # pre-flop
+
+def smartPlayerBet(isCheck, num_raises, raise_limit, isLast, round, hand, board, evaluator):
+    action = None
+    if round == 0:  # pre-flop
         # perform a weighted coin flip based on the 2-card hand strength (via pokereval library calculation)
         # for example, if the value is 0.87, we select a random number between 0 and 1 and compare
-        strength = HandEvaluator.evaluate_hand(hand, [])
+        pE_hand = treys_to_pokerEval_hand(hand)
+        pE_board = treys_to_pokerEval_hand(board)
+        strength = HandEvaluator.evaluate_hand(pE_hand, pE_board)
         coin = random.random()
-        
-        if strength > coin:
-            action = "call/raise"
+        if strength > coin: # call/raise
+            pair_strength = HandEvaluator.evaluate_hand([pokereval_Card(2, 1), pokereval_Card(2, 2)], [])
+            # NYU heuristics
+            if strength >= pair_strength and num_raises < raise_limit:
+                action = 'raise'
+            # elif pot <= 2:
+            #     action = "raise"
+            # elif Outs >= 11:
+            #     action = "raise"
+            else:
+                action = 'call/check'
         else:
-            action = "fold/check"
+            if strength < 0.1:
+                action = 'fold'
+            else:
+                action = 'call/check'
+    # if at any time a raise is suggested but we have hit the limit, call/check and continue the round
+    else:   # all other rounds
+        strength = evaluator.evaluate(board, hand)
+        coin = random.randint(1, 7462)  # 1 strongest, 7462 weakest
+        if strength < coin:  # call/raise
+            pair_strength = HandEvaluator.evaluate_hand([pokereval_Card(2, 1), pokereval_Card(2, 2)], [])
+            # NYU heuristics
+            if strength >= pair_strength and num_raises < raise_limit:
+                action = 'raise'
+            # elif pot <= 2:
+            #     action = "raise"
+            # elif Outs >= 11:
+            #     action = "raise"
+            else:
+                action = 'call/check'
+        else:
+            if strength > 6500:
+                action = 'fold'
+            else:
+                action = 'call/check'
+    return actionInstruct(action, isCheck, num_raises, raise_limit, isLast)
 
+
+def bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, evaluator, win_count, round):
+    numRaises = 0
+    isLast = False
+    isCheck = True
+    first = order
+    second = (order + 1) % 2
+    gameOver = False
+    while not isLast:
+        isCheck, isRaise, numRaises, isLast, gameOver = smartPlayerBet(isCheck, numRaises, raise_limit, isLast, round,
+                                                                       p1_hole, board, evaluator)
+        if gameOver:  # first player folds
+            score[first] -= bets[first]
+            score[second] += bets[first]  # winner keeps their own bets and takes opponent's bets
+            win_count[second] += 1
+            break
+        if not isCheck:  # if not isCheck, then a bet has been made, and you can only call/raise/fold
+            bets[first] += raise_amount
+        if isRaise:
+            bets[first] += raise_amount
+
+        if gameOver:  # second player folds
+            score[second] -= bets[second]
+            score[first] += bets[second]  # winner keeps their own bets and takes opponent's bets
+            win_count[first] += 1
+            break
+        if not isCheck:  # if not isCheck, then a bet has been made, and you can only call/raise/fold
+            bets[second] += raise_amount
+        if isRaise:
+            bets[second] += raise_amount
+    return gameOver
+
+
+def playGame(raise_amount, raise_limit, evaluator, win_count, score, order):
+    # blindPlayer = blindPlayer % 2
+    deck = Deck()
+    if order == 0:  # in heads up texas holdem, half blind goes to second player
+        bets = [raise_amount, 0.5 * raise_amount]
     else:
-        perform a weighted coin flip based on the 5-card hand strength (via treys library calculation) 
-        for example, if the evaluation of percentage rank among all hands is 0.87, we select a random number between 0 and 1 and compare
-        if the number is greater, we call or raise; else, fold or check 
-    # if at any time a raise is suggested but we have hit the limit, call/check and continue the round 
-"""
+        bets = [0.5 * raise_amount, raise_amount]
+
+    p1_hole, p2_hole = pre_flop(deck)
+    # betting pre-flop
+    if bet(raise_amount, raise_limit, p1_hole, p2_hole, [], order, score, bets, evaluator, win_count, 0):
+        return  # just stop, everything else is updated
+    board = flop(deck)
+    # betting flop
+    if bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, evaluator, win_count, 1):
+        return  # just stop, everything else is updated
+    board += turn(deck)
+    # betting turn
+    if bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, evaluator, win_count, 2):
+        return  # just stop, everything else is updated
+    board += river(deck)
+    # betting river
+    if bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, evaluator, win_count, 3):
+        return  # just stop, everything else is updated
+    p1_score = evaluator.evaluate(p1_hole, board)
+    p2_score = evaluator.evaluate(p2_hole, board)
+    if p1_score < p2_score:
+        win_count[0] += 1
+        score[1] -= bets[1]
+        score[0] += bets[1]
+    elif p1_score > p2_score:
+        win_count[1] += 1
+        score[0] -= bets[0]
+        score[1] += bets[0]
+    else:
+        win_count[2] += 1
+        score[0] += sum(bets) / 2
+        score[1] += sum(bets) / 2
+
 
 def main():
     iters = 10000
-    blindPlayer = 0
+    # blindPlayer = 0
     win_count = [0, 0, 0]
+    score = [0, 0]
     evaluator = Evaluator()
+    raise_amount = 1
+    raise_limit = 3
+
     for i in range(iters):
-        print(f'iteration: {i+1}')
-        blindPlayer = blindPlayer % 2
-        deck = Deck()
-        p1_hole, p2_hole = pre_flop(deck)
-        # betting round
-        board = flop(deck)
-        # betting round
-        board += turn(deck)
-        # betting round
-        board += river(deck)
-        # betting round
-        p1_score = evaluator.evaluate(board, p1_hole)
-        p2_score = evaluator.evaluate(board, p2_hole)
-        if p1_score < p2_score:
-            win_count[0] += 1
-        elif p1_score > p2_score:
-            win_count[1] += 1
-        else:
-            win_count[2] += 1
-    print(win_count)
+        if i % 1000 == 0:
+            print(f'iteration: {i+1}')
+        order = i % 2   # who goes first
+        playGame(raise_amount, raise_limit, evaluator, win_count, score, order)
+
+    print("win_count: " + str(win_count))
+    print("score: " + str(score))
 
 
 main()
