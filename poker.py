@@ -183,10 +183,16 @@ def bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, 
     isCheck = True
     first = order
     second = (order + 1) % 2
+    playerTurn = first
     gameOver = False
     while not isLast:
-        isCheck, isRaise, numRaises, isLast, gameOver = smartPlayerBet(isCheck, numRaises, raise_limit, isLast, round,
+        if playerTurn == 0:
+            isCheck, isRaise, numRaises, isLast, gameOver = smartPlayerBet(isCheck, numRaises, raise_limit, isLast, round,
                                                                        p1_hole, board, evaluator)
+        else:
+            isCheck, isRaise, numRaises, isLast, gameOver = randomPlayerBet(isCheck, numRaises, raise_limit, isLast)
+        playerTurn = (playerTurn + 1) % 2
+
         if gameOver:  # first player folds
             score[first] -= bets[first]
             score[second] += bets[first]  # winner keeps their own bets and takes opponent's bets
