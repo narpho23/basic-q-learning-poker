@@ -100,36 +100,36 @@ def showdown():
 Returns: 
     - isCheck, isRaise, numRaises, isLast, gameOver
 """
-def actionInstruct(action, isCheck, num_raises, raise_limit, isLast):
+def actionInstruct(action, isCheck, num_raises, raise_limit, counter):
     if action == "fold":
         if isCheck:
-            return isCheck, False, num_raises, True, False
+            return isCheck, False, num_raises, counter + 1, False
         else:
             # end round and award all chips in the pot to the opponent
-            return isCheck, False, num_raises, True, True
+            return isCheck, False, num_raises, counter + 1, True
     elif action == "call/check":
-        return isCheck, False, num_raises, True, False
+        return isCheck, False, num_raises, counter + 1, False
     elif action == "raise":
         if num_raises < raise_limit:    # if num_raises exceeds limits, will treat as check
             # num_raises += 1
             if isCheck:     # if no bets made thus far, we make isRaise false so we don't double add
-                return True, False, num_raises + 1, False, False
+                return True, False, num_raises + 1, counter, False
             else:     # here we want to double add (we are increasing the bet)
-                return True, True, num_raises + 1, False, False
+                return True, True, num_raises + 1, counter, False
         else:
-            return isCheck, False, num_raises, True, False
+            return isCheck, False, num_raises, counter + 1, False
     else:
         raise Exception("invalid action")
 
 
-def randomPlayerBet(isCheck, num_raises, raise_limit, isLast):
+def randomPlayerBet(isCheck, num_raises, raise_limit, counter):
     action = random.choice(ACTIONS)
     if action == "raise" and num_raises >= raise_limit:
         action = "call/check"
-    return actionInstruct(action, isCheck, num_raises, raise_limit, isLast)
+    return actionInstruct(action, isCheck, num_raises, raise_limit, counter)
 
 
-def smartPlayerBet(isCheck, num_raises, raise_limit, isLast, round, hand, board, evaluator):
+def smartPlayerBet(isCheck, num_raises, raise_limit, counter, round, hand, board, evaluator):
     action = None
     if round == 0:  # pre-flop
         # perform a weighted coin flip based on the 2-card hand strength (via pokereval library calculation)
@@ -174,44 +174,39 @@ def smartPlayerBet(isCheck, num_raises, raise_limit, isLast, round, hand, board,
                 action = 'fold'
             else:
                 action = 'call/check'
-    return actionInstruct(action, isCheck, num_raises, raise_limit, isLast)
+    return actionInstruct(action, isCheck, num_raises, raise_limit, counter)
 
 
 def bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, evaluator, win_count, round):
     numRaises = 0
-    isLast = False
     isCheck = True
     first = order
-    second = (order + 1) % 2
     playerTurn = first
     gameOver = False
-    while not isLast:
+    noFirstMove = True
+    counter = 0
+    while counter < 2:
+        nextPlayer = (playerTurn + 1) % 2
         if playerTurn == 0:
-            isCheck, isRaise, numRaises, isLast, gameOver = smartPlayerBet(isCheck, numRaises, raise_limit, isLast, round,
+            isCheck, isRaise, numRaises, counter, gameOver = smartPlayerBet(isCheck, numRaises, raise_limit, counter, round,
                                                                        p1_hole, board, evaluator)
         else:
-            isCheck, isRaise, numRaises, isLast, gameOver = randomPlayerBet(isCheck, numRaises, raise_limit, isLast)
-        playerTurn = (playerTurn + 1) % 2
+            isCheck, isRaise, numRaises, counter, gameOver = randomPlayerBet(isCheck, numRaises, raise_limit, counter)
 
-        if gameOver:  # first player folds
-            score[first] -= bets[first]
-            score[second] += bets[first]  # winner keeps their own bets and takes opponent's bets
-            win_count[second] += 1
+        if gameOver:  # player folds
+            score[playerTurn] -= bets[playerTurn]
+            score[nextPlayer] += bets[playerTurn]  # winner keeps their own bets and takes opponent's bets
+            win_count[nextPlayer] += 1
             break
         if not isCheck:  # if not isCheck, then a bet has been made, and you can only call/raise/fold
             bets[first] += raise_amount
         if isRaise:
             bets[first] += raise_amount
+        if noFirstMove and not isCheck: # i.e. first player raised
+            counter += 1    # to account for the fact we don't count raise as a "move"
+            noFirstMove = False
+        playerTurn = nextPlayer
 
-        if gameOver:  # second player folds
-            score[second] -= bets[second]
-            score[first] += bets[second]  # winner keeps their own bets and takes opponent's bets
-            win_count[first] += 1
-            break
-        if not isCheck:  # if not isCheck, then a bet has been made, and you can only call/raise/fold
-            bets[second] += raise_amount
-        if isRaise:
-            bets[second] += raise_amount
     return gameOver
 
 
