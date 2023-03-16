@@ -260,13 +260,13 @@ def main():
     raise_limit = 3
 
     for i in range(iters):
-        if i % 1000 == 0:
+        if i % 100 == 0:
             print(f'iteration: {i+1}')
         order = i % 2   # who goes first
         playGame(raise_amount, raise_limit, evaluator, win_count, score, order)
-
-    print("win_count: " + str(win_count))
-    print("score: " + str(score))
+    avg_score = [n / (iters) for n in score]
+    print("total score: " + str(score))
+    print("average score: " + str(avg_score))
 
 
 main()
