@@ -113,9 +113,9 @@ def actionInstruct(action, isCheck, num_raises, raise_limit, counter):
         if num_raises < raise_limit:    # if num_raises exceeds limits, will treat as check
             # num_raises += 1
             if isCheck:     # if no bets made thus far, we make isRaise false so we don't double add
-                return True, False, num_raises + 1, counter, False
+                return False, False, num_raises + 1, counter, False
             else:     # here we want to double add (we are increasing the bet)
-                return True, True, num_raises + 1, counter, False
+                return False, True, num_raises + 1, counter, False
         else:
             return isCheck, False, num_raises, counter + 1, False
     else:
@@ -199,9 +199,9 @@ def bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, 
             win_count[nextPlayer] += 1
             break
         if not isCheck:  # if not isCheck, then a bet has been made, and you can only call/raise/fold
-            bets[first] += raise_amount
+            bets[playerTurn] += raise_amount
         if isRaise:
-            bets[first] += raise_amount
+            bets[playerTurn] += raise_amount
         if noFirstMove and not isCheck: # i.e. first player raised
             counter += 1    # to account for the fact we don't count raise as a "move"
             noFirstMove = False
