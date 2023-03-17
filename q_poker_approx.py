@@ -1,0 +1,384 @@
+import sys
+import time
+import numpy as np
+import math
+import matplotlib.pyplot as plt
+
+from treys import Deck, Evaluator
+from treys import Card as treys_Card
+from random import randint
+from pokereval.card import Card as pokereval_Card
+from pokereval.hand_evaluator import HandEvaluator
+from itertools import combinations
+
+import random
+
+ACTIONS = ['fold', 'call/check', 'raise']
+
+
+treys_to_pokerEval_ranks = {
+    0: 2,
+    1: 3,
+    2: 4,
+    3: 5,
+    4: 6,
+    5: 7,
+    6: 8,
+    7: 9,
+    8: 10,
+    9: 11,
+    10: 12,
+    11: 13,
+    12: 14
+}
+
+pokerEval_to_treys_ranks = {y: x for x, y in treys_to_pokerEval_ranks.items()}
+
+treys_to_pokerEval_suits = {
+    1: 1,
+    2: 2,
+    4: 3,
+    8: 4
+}
+pokerEval_to_treys_suits = {y: x for x, y in treys_to_pokerEval_suits.items()}
+
+def treys_to_pokerEval_hand(hand):
+    pE_hand = []
+    for card in hand:
+        r = treys_Card.get_rank_int(card)
+        s = treys_Card.get_suit_int(card)
+        pE_hand.append(pokereval_Card(treys_to_pokerEval_ranks[r], treys_to_pokerEval_suits[s]))
+    return pE_hand
+
+def pokerEval_to_treys_hand(hand):
+    t_hand = []
+    for elem in hand:
+        r = elem.RANK_TO_STRING[elem.rank]
+        s = elem.SUIT_TO_STRING[elem.suit]
+        t_hand.append(treys_Card.new(r + s))
+    return t_hand
+
+
+
+def treys_to_idx(card):
+    str = treys_Card.int_to_str(card)
+    # print(str)
+    rank = treys_Card.STR_RANKS.index(str[0])
+    suit = 'shdc'.index(str[1])
+    return (13*suit) + rank
+
+
+def qAgentDiscard(hand, param, ep):
+    hand.sort()
+    coin = random.random()
+    if coin > ep:
+        discard = hand.pop(randint(0, 2))
+    else:
+        state = determineState(hand, -1, [], -1, 0, True)
+        features = np.array([state + [i] for i in range(3)])
+        discard = hand.pop(np.argmax(np.dot(features, param)))
+    return hand, discard
+
+
+def pre_flop(deck, pol, ep, evaluator):
+    hand1, discard = qAgentDiscard(deck.draw(3), pol, ep)
+    # hand1 = deck.draw(2)
+    hand2 = deck.draw(3)
+    # hand2 is dumb player, only discards randomly
+    hand2.pop(randint(0, 2))
+    return hand1, hand2, discard
+
+
+def flop(deck):
+    return deck.draw(3)
+
+def turn(deck):
+    return deck.draw(1)
+
+def river(deck):
+    return deck.draw(1)
+
+def showdown():
+    pass
+
+"""
+Returns: 
+    - isCheck, isRaise, numRaises, isLast, gameOver
+"""
+def actionInstruct(action, isCheck, num_raises, raise_limit, counter):
+    if action == "fold":
+        if isCheck:
+            return isCheck, False, num_raises, counter + 1, False
+        else:
+            # end round and award all chips in the pot to the opponent
+            return isCheck, False, num_raises, counter + 1, True
+    elif action == "call/check":
+        return isCheck, False, num_raises, counter + 1, False
+    elif action == "raise":
+        if num_raises < raise_limit:    # if num_raises exceeds limits, will treat as check
+            # num_raises += 1
+            if isCheck:     # if no bets made thus far, we make isRaise false so we don't double add
+                return False, False, num_raises + 1, counter, False
+            else:     # here we want to double add (we are increasing the bet)
+                return False, True, num_raises + 1, counter, False
+        else:
+            return isCheck, False, num_raises, counter + 1, False
+    else:
+        raise Exception("invalid action: \"" + str(action) + "\"")
+
+
+def randomPlayerBet(isCheck, num_raises, raise_limit, counter):
+    action = random.choice(ACTIONS)
+    if action == "raise" and num_raises >= raise_limit:
+        action = "call/check"
+    return actionInstruct(action, isCheck, num_raises, raise_limit, counter)
+
+def combination2Index(combo):
+    # uses combinatorial number system
+    index_lst = [treys_to_idx(card) for card in combo]
+    index_lst.sort(reverse=True)
+    return int(sum([math.comb(n, len(index_lst) - i) for i, n in enumerate(index_lst)]))
+
+
+def determineState(hand, discard, board, round, totalBets, isCheck):
+    if len(hand) > 0:
+        handIdx = combination2Index(hand)
+    else:
+        handIdx = -1
+    if len(board) > 0:
+        boardIdx = combination2Index(board)
+    else:
+        boardIdx = -1
+    if discard > 0:
+        discardIdx = treys_to_idx(discard)
+    else:
+        discardIdx = -1
+    isCheck = int(isCheck)
+    return [handIdx, discardIdx, boardIdx, round, totalBets, int(isCheck)]
+
+
+"""
+hand
+discard
+board
+round
+total bets
+isCheck
+action
+"""
+def QAgentApproxAct(param, hand, discard, board, round, totalBets, isCheck, num_raises, raise_limit, counter):
+    state = determineState(hand, discard, board, round, totalBets, isCheck)
+    features = np.array([state + [i] for i in range(3)])
+    actionIdx = np.argmax(np.dot(features, param))
+    action = ACTIONS[actionIdx]
+    return [(actionInstruct(action, isCheck, num_raises, raise_limit, counter)), state + [actionIdx]]
+
+
+
+def bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, win_count, round, discard,
+        param, ep, totalBets):
+    num_raises = 0
+    isCheck = True
+    first = order
+    playerTurn = first
+    gameOver = False
+    noFirstMove = True
+    counter = 0
+    moves = []
+    while counter < 2:
+        stateAction = None
+        reward = 0
+        nextPlayer = (playerTurn + 1) % 2
+        if playerTurn == 0:
+            hand = p1_hole
+            unpack = QAgentApproxAct(param, hand, discard, board, round, totalBets,isCheck, num_raises,
+                                                                                raise_limit, counter)
+            isCheck, isRaise, numRaises, counter, gameOver = unpack[0]
+            stateAction = unpack[1]
+        else:
+            hand = p2_hole
+            isCheck, isRaise, numRaises, counter, gameOver = randomPlayerBet(isCheck, num_raises, raise_limit, counter)
+
+        if gameOver:  # player folds
+            score[playerTurn] -= bets[playerTurn]
+            score[nextPlayer] += bets[playerTurn]  # winner keeps their own bets and takes opponent's bets
+            win_count[nextPlayer] += 1
+            if playerTurn == 0:
+                moves.append((stateAction, sum(bets), determineState(hand, discard, board, 4, totalBets, isCheck)))
+            break
+        if not isCheck:  # if not isCheck, then a bet has been made, and you can only call/raise/fold
+            bets[playerTurn] += raise_amount
+            totalBets += 1
+            reward -= raise_amount
+        if isRaise:
+            bets[playerTurn] += raise_amount
+            totalBets += 1
+            reward -= raise_amount
+        if noFirstMove and not isCheck: # i.e. first player raised
+            counter += 1    # to account for the fact we don't count raise as a "move"
+            noFirstMove = False
+            # state_p = state - 1     # move out of check state
+        state_p = determineState(hand, discard, board, round, totalBets, isCheck)
+        if playerTurn == 0:
+            moves.append((stateAction, reward, state_p))
+        playerTurn = nextPlayer
+    return gameOver, ep, moves, num_raises, totalBets
+
+
+def normalize(array):
+    norm = np.linalg.norm(array)
+    if norm != 0:
+        return np.divide(array, norm)
+    else:
+        return array
+
+
+def qUpdate(param, lr, d, sa, r, s_p):
+    sa_norm = normalize(np.array(sa))
+    qSA = np.dot(sa_norm, param)
+    SAp = np.array([list(s_p) + [i] for i in range(3)])
+    SAp_norm = normalize(SAp)
+    qSAp = np.dot(SAp_norm, param)
+    param += lr * (r + (d * max(qSAp)) - qSA) * sa_norm
+
+
+def qUpdateMoves(param, lr, d, moves):
+    for i in range(len(moves)):
+        sa = moves[i][0]
+        r = moves[i][1]
+        s_p = moves[i][2]
+        if i < len(moves) - 1 or s_p[3] == 4:
+            qUpdate(param, lr, d, sa, r, s_p)
+    # return Q
+
+
+def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, param, ep, ep_decay, lr, d):
+    # blindPlayer = blindPlayer % 2
+    deck = Deck()
+    totalBets = 0
+    if order == 0:  # in heads up texas holdem, half blind goes to second player
+        bets = [raise_amount, 0.5 * raise_amount]
+    else:
+        bets = [0.5 * raise_amount, raise_amount]
+
+    p1_hole, p2_hole, discard = pre_flop(deck, param, ep, evaluator)
+
+    total_bets = 0
+    # betting pre-flop
+    board = []
+    gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
+                                                  bets, win_count, 0, discard, param, ep, totalBets)
+    qUpdateMoves(param, lr, d, moves)
+    if gameOver:
+        return  # just stop, everything else is updated
+
+    board = flop(deck)
+    total_bets += addBets * raise_amount
+    s_p = determineState(p1_hole, discard, board, 0, totalBets, True)
+    qUpdate(param, lr, d, moves[-1][0], moves[-1][1], s_p)
+
+    # betting flop
+    gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
+                                                  bets, win_count, 1, discard, param, ep, totalBets)
+    qUpdateMoves(param, lr, d, moves)
+    if gameOver:
+        return  # just stop, everything else is updated
+
+    board += turn(deck)
+    total_bets += addBets * raise_amount
+    s_p = determineState(p1_hole, discard, board, 1, totalBets, True)
+    qUpdate(param, lr, d, moves[-1][0], moves[-1][1], s_p)
+    # betting turn
+    gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
+                                                  bets, win_count, 2, discard, param, ep, totalBets)
+    qUpdateMoves(param, lr, d, moves)
+    if gameOver:
+        return  # just stop, everything else is updated
+
+    board += river(deck)
+    total_bets += addBets * raise_amount
+    s_p = determineState(p1_hole, discard, board, 2, totalBets, True)
+    qUpdate(param, lr, d, moves[-1][0], moves[-1][1], s_p)
+    # betting river
+    gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
+                                                  bets, win_count, 3, discard, param, ep, totalBets)
+    qUpdateMoves(param, lr, d, moves)
+    if gameOver:
+        return  # just stop, everything else is updated
+    total_bets += addBets * raise_amount
+    s_p = determineState(p1_hole, discard, board, 3, totalBets, True)
+    qUpdate(param, lr, d, moves[-1][0], moves[-1][1], s_p)
+
+    p1_score = evaluator.evaluate(p1_hole, board)
+    p2_score = evaluator.evaluate(p2_hole, board)
+    if p1_score < p2_score:
+        win_count[0] += 1
+        score[1] -= bets[1]
+        score[0] += bets[1]
+    elif p1_score > p2_score:
+        win_count[1] += 1
+        score[0] -= bets[0]
+        score[1] += bets[0]
+    else:
+        win_count[2] += 1
+        score[0] += sum(bets) / 2
+        score[1] += sum(bets) / 2
+
+
+def main():
+    start_total = time.time()
+    epochs = 30
+    iters = 10000
+    evaluator = Evaluator()
+    raise_amount = 1
+    raise_limit = 3
+    lr = 0.001
+    d = 1
+    ep = 1
+    ep_decay = 0.9
+    """
+    features:
+        - three hand
+        - discard
+        - board
+        - bets
+        - round
+        - check or call
+    """
+    stateLen = 7    # 6 state features and one action feature
+    """
+    The nice thing about our Q function is that the agent only has three possible
+    actions for each state in every round, whether its discarding or betting. So,
+    we can use one big Q matrix.
+    """
+    param = np.random.rand(stateLen)
+
+    bestAvgDiff = -np.inf
+
+    for e in range(epochs):
+        win_count = [0, 0, 0]
+        score = [0, 0]
+        print("Beginning epoch " + str(e) + "...")
+        print("epsilon factor: " + str(ep))
+        for i in range(iters):
+            order = i % 2  # who goes first
+            playGame(raise_amount, raise_limit, evaluator, win_count, score, order, param, ep, ep_decay, lr, d)
+        avg_score = [n / (iters + 1) for n in score]
+        print("average score: " + str(avg_score))
+        avgDiff = avg_score[0] - avg_score[1]
+        if avgDiff > bestAvgDiff:
+            print("New average difference!")
+            bestAvgDiff = avgDiff
+        print("average score difference: " + str(avgDiff))
+        ep *= ep_decay
+
+
+    # plt.imshow(QHeat, cmap='hot', interpolation='nearest')
+    # plt.show()
+
+    end_total = time.time()
+    print("average score difference: " + str(bestAvgDiff))
+    print("Total time to process: " + str(end_total - start_total))
+
+if __name__ == '__main__':
+    main()
