@@ -341,7 +341,7 @@ def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, para
 
 def main():
     start_total = time.time()
-    epochs = 150
+    epochs = 300
     iters = 10000
     evaluator = Evaluator()
     raise_amount = 1
