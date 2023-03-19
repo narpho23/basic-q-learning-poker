@@ -339,9 +339,18 @@ def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, para
         qUpdate(param, lr, d, moves[-1][0], moves[-1][1], moves[-1][2] + (sum(bets) / 2), s_p)
 
 
+def graphData(p1avg, p2avg):
+    plt.plot(list(range(len(p1avg))), p1avg, label="Q-Agent")
+    plt.plot(list(range(len(p2avg))), p2avg, label="Random Agent")
+    plt.xlabel("Training run")
+    plt.ylabel("Average Reward Over 100000 Games")
+    plt.legend()
+    plt.show()
+
+
 def main():
     start_total = time.time()
-    epochs = 300
+    batch = 500
     iters = 10000
     evaluator = Evaluator()
     raise_amount = 1
@@ -370,7 +379,10 @@ def main():
     bestAvg = -np.inf
     bestAvgDiff = -np.inf
 
-    for e in range(epochs):
+    avgRewardP1 = []
+    avgRewardP2 = []
+
+    for e in range(batch):
         win_count = [0, 0, 0]
         score = [0, 0]
         print("Beginning epoch " + str(e) + "...")
@@ -379,6 +391,8 @@ def main():
             order = i % 2  # who goes first
             playGame(raise_amount, raise_limit, evaluator, win_count, score, order, param, ep, ep_decay, lr, d)
         avg_score = [n / (iters + 1) for n in score]
+        avgRewardP1.append(avg_score[0])
+        avgRewardP2.append(avg_score[1])
         if avg_score[0] > bestAvg:
             print("New best average!")
             bestAvg = avg_score[0]
@@ -399,6 +413,9 @@ def main():
     print("-------------")
     print("Best average: " + str(bestAvg))
     print("Best average score difference: " + str(bestAvgDiff))
+
+    graphData(avgRewardP1, avgRewardP2)
+
     print("Total time to process: " + str(end_total - start_total))
 
 if __name__ == '__main__':
