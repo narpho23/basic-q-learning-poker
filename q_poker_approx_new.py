@@ -80,12 +80,15 @@ def qAgentDiscard(hand, param, ep):
     return hand, discard
 
 
-def pre_flop(deck, pol, ep, evaluator):
+def pre_flop(deck, pol, ep, evaluator, isSmart):
     hand1, discard = qAgentDiscard(deck.draw(3), pol, ep)
     # hand1 = deck.draw(2)
-    hand2 = deck.draw(3)
-    # hand2 is dumb player, only discards randomly
-    hand2.pop(randint(0, 2))
+    if isSmart:
+        hand2 = best_hole_cards(deck.draw(3))
+    else:
+        hand2 = deck.draw(3)
+        # hand2 is dumb player, only discards randomly
+        hand2.pop(randint(0, 2))
     return hand1, hand2, discard
 
 
@@ -179,7 +182,7 @@ def QAgentApproxAct(param, hand, discard, board, round, totalBets, isCheck, num_
 
 
 def bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, win_count, round, discard,
-        param, ep, totalBets):
+        param, ep, totalBets, evaluator, isSmart):
     num_raises = 0
     isCheck = True
     first = order
@@ -201,7 +204,12 @@ def bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score, bets, 
             state, action = unpack[1]
         else:
             hand = p2_hole
-            isCheck, isRaise, numRaises, counter, gameOver = randomPlayerBet(isCheck, num_raises, raise_limit, counter)
+            if isSmart:
+                isCheck, isRaise, numRaises, counter, gameOver = smartPlayerBet(isCheck, num_raises, raise_limit,
+                                                                                counter, round,
+                                                                                p1_hole, board, evaluator)
+            else:
+                isCheck, isRaise, numRaises, counter, gameOver = randomPlayerBet(isCheck, num_raises, raise_limit, counter)
 
         if gameOver:  # player folds
             score[playerTurn] -= bets[playerTurn]
@@ -260,7 +268,74 @@ def qUpdateMoves(param, lr, d, moves):
     # return Q
 
 
-def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, param, ep, ep_decay, lr, d):
+def smartPlayerBet(isCheck, num_raises, raise_limit, counter, round, hand, board, evaluator):
+    action = None
+    if round == 0:  # pre-flop
+        # perform a weighted coin flip based on the 2-card hand strength (via pokereval library calculation)
+        # for example, if the value is 0.87, we select a random number between 0 and 1 and compare
+        pE_hand = treys_to_pokerEval_hand(hand)
+        pE_board = treys_to_pokerEval_hand(board)
+        strength = HandEvaluator.evaluate_hand(pE_hand, pE_board)
+        coin = random.random()
+        if strength > coin: # call/raise
+            pair_strength = HandEvaluator.evaluate_hand([pokereval_Card(2, 1), pokereval_Card(2, 2)], [])
+            # NYU heuristics
+            if strength >= pair_strength and num_raises < raise_limit:
+                action = 'raise'
+            # elif pot <= 2:
+            #     action = "raise"
+            # elif Outs >= 11:
+            #     action = "raise"
+            else:
+                action = 'call/check'
+        else:
+            if strength < 0.1:
+                action = 'fold'
+            else:
+                action = 'call/check'
+    # if at any time a raise is suggested but we have hit the limit, call/check and continue the round
+    else:   # all other rounds
+        strength = evaluator.evaluate(board, hand)
+        coin = random.randint(1, 7462)  # 1 strongest, 7462 weakest
+        if strength < coin:  # call/raise
+            pair_strength = HandEvaluator.evaluate_hand([pokereval_Card(2, 1), pokereval_Card(2, 2)], [])
+            # NYU heuristics
+            if strength >= pair_strength and num_raises < raise_limit:
+                action = 'raise'
+            # elif pot <= 2:
+            #     action = "raise"
+            # elif Outs >= 11:
+            #     action = "raise"
+            else:
+                action = 'call/check'
+        else:
+            if strength > 6500:
+                action = 'fold'
+            else:
+                action = 'call/check'
+    return actionInstruct(action, isCheck, num_raises, raise_limit, counter)
+
+
+def best_hole_cards(hand):
+    # convert to pokerEval
+    pE_hand = treys_to_pokerEval_hand(hand)
+    # get every 2-hand combination
+    testing_p1_hole = combinations(pE_hand, 2)
+    # find the best 2-hand combination
+    best_hole_val = 0
+    best_hole = None
+    for i, elem in enumerate(testing_p1_hole):
+        curr_hole_val = HandEvaluator.evaluate_hand(elem, [])
+        # print(elem, curr_hole_val)
+        if curr_hole_val > best_hole_val:
+            best_hole_val = curr_hole_val
+            best_hole = elem
+    # convert to treys
+    best_hand = pokerEval_to_treys_hand(best_hole)
+    return best_hand
+
+
+def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, param, ep, ep_decay, lr, d, isSmart):
     # blindPlayer = blindPlayer % 2
     deck = Deck()
     totalBets = 0
@@ -269,13 +344,13 @@ def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, para
     else:
         bets = [0.5 * raise_amount, raise_amount]
 
-    p1_hole, p2_hole, discard = pre_flop(deck, param, ep, evaluator)
+    p1_hole, p2_hole, discard = pre_flop(deck, param, ep, evaluator, isSmart)
 
     total_bets = 0
     # betting pre-flop
     board = []
     gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
-                                                  bets, win_count, 0, discard, param, ep, totalBets)
+                                                  bets, win_count, 0, discard, param, ep, totalBets, evaluator, isSmart)
     qUpdateMoves(param, lr, d, moves)
     if gameOver:
         return  # just stop, everything else is updated
@@ -287,7 +362,7 @@ def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, para
 
     # betting flop
     gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
-                                                  bets, win_count, 1, discard, param, ep, totalBets)
+                                                  bets, win_count, 1, discard, param, ep, totalBets, evaluator, isSmart)
     qUpdateMoves(param, lr, d, moves)
     if gameOver:
         return  # just stop, everything else is updated
@@ -298,7 +373,7 @@ def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, para
     qUpdate(param, lr, d, moves[-1][0], moves[-1][1], moves[-1][2], s_p)
     # betting turn
     gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
-                                                  bets, win_count, 2, discard, param, ep, totalBets)
+                                                  bets, win_count, 2, discard, param, ep, totalBets, evaluator, isSmart)
     qUpdateMoves(param, lr, d, moves)
     if gameOver:
         return  # just stop, everything else is updated
@@ -309,7 +384,7 @@ def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, para
     qUpdate(param, lr, d, moves[-1][0], moves[-1][1], moves[-1][2], s_p)
     # betting river
     gameOver, ep, moves, addBets, totalBets = bet(raise_amount, raise_limit, p1_hole, p2_hole, board, order, score,
-                                                  bets, win_count, 3, discard, param, ep, totalBets)
+                                                  bets, win_count, 3, discard, param, ep, totalBets, evaluator, isSmart)
     qUpdateMoves(param, lr, d, moves)
     if gameOver:
         return  # just stop, everything else is updated
@@ -339,9 +414,13 @@ def playGame(raise_amount, raise_limit, evaluator, win_count, score, order, para
         qUpdate(param, lr, d, moves[-1][0], moves[-1][1], moves[-1][2] + (sum(bets) / 2), s_p)
 
 
-def graphData(p1avg, p2avg):
+def graphData(p1avg, p2avg, opponent):
+    if opponent == "random":
+        op_label = "Random Agent"
+    elif opponent == "smart":
+        op_label = "Heuristic Agent"
     plt.plot(list(range(len(p1avg))), p1avg, label="Q-Agent")
-    plt.plot(list(range(len(p2avg))), p2avg, label="Random Agent")
+    plt.plot(list(range(len(p2avg))), p2avg, label=op_label)
     plt.xlabel("Training run")
     plt.ylabel("Average Reward Over 100000 Games")
     plt.legend()
@@ -349,6 +428,14 @@ def graphData(p1avg, p2avg):
 
 
 def main():
+    if len(sys.argv) != 2:
+        raise Exception("specify random or smart")
+    opponent = sys.argv[1]
+    if opponent == "smart":
+        isSmart = True
+    else:
+        isSmart = False
+
     start_total = time.time()
     batch = 500
     iters = 10000
@@ -389,7 +476,7 @@ def main():
         print("epsilon factor: " + str(ep))
         for i in range(iters):
             order = i % 2  # who goes first
-            playGame(raise_amount, raise_limit, evaluator, win_count, score, order, param, ep, ep_decay, lr, d)
+            playGame(raise_amount, raise_limit, evaluator, win_count, score, order, param, ep, ep_decay, lr, d, isSmart)
         avg_score = [n / (iters + 1) for n in score]
         avgRewardP1.append(avg_score[0])
         avgRewardP2.append(avg_score[1])
@@ -414,7 +501,7 @@ def main():
     print("Best average: " + str(bestAvg))
     print("Best average score difference: " + str(bestAvgDiff))
 
-    graphData(avgRewardP1, avgRewardP2)
+    graphData(avgRewardP1, avgRewardP2, opponent)
 
     print("Total time to process: " + str(end_total - start_total))
 
