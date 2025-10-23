@@ -1,1 +1,1 @@
-# cs238-final-project
+# Q-Learning Agent for Pineapple Poker
